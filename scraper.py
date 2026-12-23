@@ -32,8 +32,8 @@ def numeric_env(name, default, number_type):
 
 @dataclass(frozen=True)
 class Filters:
-    max_rent: int = 600
-    departments: frozenset = frozenset(DEPTS)
+    max_rent: int = 0
+    departments: frozenset = frozenset()
     min_rooms: int = 0
     max_rooms: int = 0
     min_surface: Decimal = Decimal(0)
@@ -41,13 +41,13 @@ class Filters:
 
     @classmethod
     def from_env(cls):
-        departments = frozenset(x.strip() for x in os.getenv("FILTER_DEPARTMENTS", "").split(",") if x.strip()) or frozenset(DEPTS)
+        departments = frozenset(x.strip() for x in os.getenv("FILTER_DEPARTMENTS", "").split(",") if x.strip())
         if not departments <= DEPTS:
             raise ValueError("FILTER_DEPARTMENTS : seuls les 8 départements franciliens sont couverts.")
         types = frozenset(canonical_typology(x) for x in os.getenv("FILTER_TYPOLOGIES", "").split(",") if x.strip())
         if not types <= {"T1", "T1BIS", "T2", "T3", "T4", "T5"}:
             raise ValueError("FILTER_TYPOLOGIES : utiliser T1,T1BIS,T2,T3,T4,T5.")
-        filters = cls(numeric_env("FILTER_MAX_RENT", 600, int), departments,
+        filters = cls(numeric_env("FILTER_MAX_RENT", 0, int), departments,
                       numeric_env("FILTER_MIN_ROOMS", 0, int),
                       numeric_env("FILTER_MAX_ROOMS", 0, int),
                       numeric_env("FILTER_MIN_SURFACE", 0, Decimal), types)
@@ -93,7 +93,7 @@ def parse(o, max_rent, filters=None):
     product = o["residency"]["type"]["product"]
     postal = str(town["postcode"])
     rent = o.get("totalRentAmountBaseBound")
-    if (product.get("guid") != PRODUCT or postal[:2] not in filters.departments
+    if (product.get("guid") != PRODUCT or (filters.departments and postal[:2] not in filters.departments)
         or o.get("isDemandUniqueNumberRequired") is not False
         or o.get("paymentType",{}).get("code") != "MSL"
         or rent is None or Decimal(str(rent)) <= 0 or (max_rent and Decimal(str(rent)) > max_rent)):
@@ -147,7 +147,7 @@ def stats(offers):
     cutoff=(today-timedelta(days=6)).isoformat()
     end=today.isoformat()
     recent=[o for o in offers if o["publication"] and cutoff<=o["publication"]<=end]
-    print(f"{len(offers)} offre(s) francilienne(s) visibles ; "
+    print(f"{len(offers)} offre(s) visibles dans le périmètre de recherche ; "
           f"{len(recent)} publiée(s) du {cutoff} au {end} (7 jours calendaires).")
     print("Répartition :",dict(Counter(o["postcode"][:2] for o in offers)))
 

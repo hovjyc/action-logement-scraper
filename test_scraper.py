@@ -11,13 +11,24 @@ def offer(postcode="78140", price=261.89, product=PRODUCT, nur=False):
         "lodgingCategory":{"code":"A"},"lodgingTypology":{"label":"T1"},"area":12.8}}
 class TestMonitor(unittest.TestCase):
     def test_inclusion(self): self.assertEqual(parse(offer(),600)["rent"],261.89)
+    def test_default_filters_are_unrestricted(self):
+        with patch.dict(os.environ, {}, clear=True):
+            f=Filters.from_env()
+        self.assertEqual(f, Filters())
+        self.assertIsNotNone(parse(offer(postcode="27400",price=1200),f.max_rent,f))
     def test_limit(self):
         self.assertIsNotNone(parse(offer(price=600),600))
         self.assertIsNone(parse(offer(price=600.01),600))
-    def test_regions(self): self.assertIsNone(parse(offer(postcode="27400"),600))
+    def test_optional_department_filter(self):
+        departments=frozenset({"75","77","78","91","92","93","94","95"})
+        self.assertIsNone(parse(offer(postcode="27400"),600,Filters(departments=departments)))
     def test_type(self):
         self.assertIsNone(parse(offer(product="other"),600))
         self.assertIsNone(parse(offer(nur=True),600))
+    def test_affordable_category_remains_required(self):
+        o=offer()
+        o["lodging"]["lodgingCategory"]={"code":"X"}
+        self.assertIsNone(parse(o,0,Filters()))
     def test_republication(self):
         o=parse(offer(),600)
         self.assertNotEqual(key(o),key({**o,"publication":"2026-12-23"}))

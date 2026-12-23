@@ -24,7 +24,7 @@ jobs:
           python-version: '3.12'
       - name: Vérifier les offres
         env:
-          FILTER_MAX_RENT: ${{ vars.FILTER_MAX_RENT || '600' }}
+          FILTER_MAX_RENT: ${{ vars.FILTER_MAX_RENT || '0' }}
           FILTER_DEPARTMENTS: ${{ vars.FILTER_DEPARTMENTS }}
           FILTER_MIN_ROOMS: ${{ vars.FILTER_MIN_ROOMS }}
           FILTER_MAX_ROOMS: ${{ vars.FILTER_MAX_ROOMS }}

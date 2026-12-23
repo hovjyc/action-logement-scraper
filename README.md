@@ -26,22 +26,22 @@ Projet indépendant pour suivre les offres publiques de logement-actionlogement.
 |---|---|---|
 | EMAIL_FROM | onboarding@resend.dev | Expéditeur Resend |
 | EMAIL_TO | vide | Destinataire (Secret recommandé, priorité sur Variable) |
-| FILTER_DEPARTMENTS | 75,77,78,91,92,93,94,95 | Sous-ensemble des 8 départements d’Île-de-France |
-| FILTER_MAX_RENT | 600 | Loyer mensuel affiché maximum en euros ; 0 = aucune limite |
+| FILTER_DEPARTMENTS | vide | Sous-ensemble facultatif des 8 départements franciliens couverts |
+| FILTER_MAX_RENT | 0 | Loyer mensuel affiché maximum en euros ; 0 = aucune limite |
 | FILTER_MIN_ROOMS | 0 | Nombre minimal de pièces ; 0 = pas de limite |
 | FILTER_MAX_ROOMS | 0 | Nombre maximal de pièces ; 0 = pas de limite |
 | FILTER_MIN_SURFACE | 0 | Surface minimale en m² ; 0 = pas de limite |
 | FILTER_TYPOLOGIES | vide | T1,T1BIS,T2,T3,T4,T5 (T5 inclut les T6 et plus) |
 
-Les noms et conventions sont compatibles avec ceux du projet MtsBsk/ActionLogementScraper, sauf la portée géographique limitée à l’Île-de-France sur ce portail et les deux valeurs par défaut (600 € et les huit départements). Une variable vide rétablit le défaut. Tous les critères renseignés sont cumulatifs. Le nombre de pièces est déduit de la typologie ; T1P / T1' sont interprétés comme T1BIS (une pièce). Un type ou une surface inconnue est exclu quand le critère correspondant est activé. Le logement abordable reste obligatoire.
+Une variable vide désactive le filtre correspondant. Tous les critères renseignés sont cumulatifs. Le nombre de pièces est déduit de la typologie ; T1P / T1' sont interprétés comme T1BIS (une pièce). Un type ou une surface inconnue est exclu quand le critère correspondant est activé. La catégorie logement abordable reste obligatoire.
 
-Exemple : FILTER_DEPARTMENTS=75,92 ; FILTER_MAX_RENT=600 ; FILTER_MIN_SURFACE=20 ; FILTER_TYPOLOGIES=T1,T1BIS,T2.
+Exemple facultatif : FILTER_DEPARTMENTS=75,92 ; FILTER_MAX_RENT=600 ; FILTER_MIN_SURFACE=20 ; FILTER_TYPOLOGIES=T1,T1BIS,T2.
 
 ## Fonctionnement
 - Requête POST vers /api/v1/demands/public/offers-overview (endpoint public fourni par l'utilisateur).
 - productGuids = 712f4424-7590-4912-8ed8-f192b26557f8 (Patrimoine Pérenne).
-- 100 km autour de Paris, puis codes postaux des départements franciliens sélectionnés.
-- Loyer affiché <= plafond configuré (600 € par défaut), mensualité, appartement/maison, sans numéro unique obligatoire.
+- 100 km autour de Paris, selon le périmètre transmis à l'API ; filtre de département désactivé par défaut.
+- Loyer affiché sans plafond par défaut (0), mensualité, appartement/maison, sans numéro unique obligatoire.
 - Pagination de 20 offres, arrêt en cas d'erreur. Un mail regroupant les nouvelles offres par vérification, puis sauvegarde de leurs références.
 - Nouvelle annonce = référence + date de publication non déjà signalées (une republication avec nouvelle date est signalée).
 - Statistiques : nombre d'offres visibles, publications des sept derniers jours et départements. Les offres retirées avant une vérification sont absentes des résultats.
