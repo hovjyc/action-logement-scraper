@@ -1,16 +1,28 @@
 import unittest, os
 from decimal import Decimal
-from scraper import parse, key, PRODUCT, fetch, Filters
+from scraper import parse, key, PRODUCT, fetch, Filters, summary, email
 from unittest.mock import patch
 
 def offer(postcode="78140", price=261.89, product=PRODUCT, nur=False):
-    return {"id":58501,"startDateOfPublication":"2026-12-22",
+    return {"id":58501,"guid":"offer-guid-123","startDateOfPublication":"2026-12-22",
         "totalRentAmountBaseBound":price,"isDemandUniqueNumberRequired":nur,
         "paymentType":{"code":"MSL"},"residency":{"name":"Test","type":{"product":{"guid":product}}},
         "lodging":{"municipality":{"name":"Test","postcode":postcode},
         "lodgingCategory":{"code":"A"},"lodgingTypology":{"label":"T1"},"area":12.8}}
 class TestMonitor(unittest.TestCase):
     def test_inclusion(self): self.assertEqual(parse(offer(),600)["rent"],261.89)
+    def test_listing_url_in_summary(self):
+        parsed=parse(offer(),600)
+        url="https://logement-actionlogement.fr/search/detail/offer-guid-123"
+        self.assertEqual(parsed["url"],url)
+        self.assertIn(url,summary(parsed))
+    @patch("scraper.post_json")
+    def test_listing_url_in_email(self,post):
+        post.return_value={"id":"email-id"}
+        parsed=parse(offer(),600)
+        with patch.dict(os.environ,{"RESEND_API_KEY":"test-key","EMAIL_TO":"test@example.com"}):
+            email([parsed])
+        self.assertIn(parsed["url"],post.call_args.args[1]["text"])
     def test_default_filters_are_unrestricted(self):
         with patch.dict(os.environ, {}, clear=True):
             f=Filters.from_env()

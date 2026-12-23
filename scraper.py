@@ -9,6 +9,7 @@ from collections import Counter
 
 API = "https://api.logement-actionlogement.fr/api/v1/demands/public/offers-overview"
 PORTAL = "https://logement-actionlogement.fr/products/classic"
+DETAIL = "https://logement-actionlogement.fr/search/detail/{}"
 PRODUCT = "712f4424-7590-4912-8ed8-f192b26557f8"
 DEPTS = {"75","77","78","91","92","93","94","95"}
 UA = "LogementAbordablePersonalMonitor/1.0 (public rental-listing availability check)"
@@ -141,7 +142,8 @@ def parse(o, max_rent, filters=None):
     area = lodging.get("area")
     if filters.min_surface and (area is None or Decimal(str(area)) < filters.min_surface):
         return None
-    return {"id":str(o["id"]),"publication":o.get("startDateOfPublication"),"city":town["name"],
+    return {"id":str(o["id"]),"guid":o["guid"],"url":DETAIL.format(o["guid"]),
+            "publication":o.get("startDateOfPublication"),"city":town["name"],
             "postcode":postal,"rent":float(rent),"area":lodging.get("area"),
             "typology":lodging.get("lodgingTypology",{}).get("label"),
             "residency":o["residency"].get("name",""),"available":o.get("availableAt")}
@@ -152,7 +154,8 @@ def summary(o):
     return (f"{o['city']} ({o['postcode']}) – {o['typology']} – {o['area']} m²\n"
             f"Loyer affiché : {o['rent']:.2f} € / mois\n"
             f"Publication : {o['publication']} | Disponible : {o['available']}\n"
-            f"Résidence : {o['residency']} | Référence : {o['id']}")
+            f"Résidence : {o['residency']} | Référence : {o['id']}\n"
+            f"Annonce : {o['url']}")
 
 def email(offers):
     api_key=os.environ.get("RESEND_API_KEY")
