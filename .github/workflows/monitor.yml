@@ -36,9 +36,9 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           if [ "$DRY_RUN" = "true" ]; then
-            python scraper.py --dry-run
+            python -u scraper.py --dry-run
           else
-            python scraper.py
+            python -u scraper.py
           fi
       - name: Enregistrer les références signalées
         if: success()

@@ -13,6 +13,7 @@ PRODUCT = "712f4424-7590-4912-8ed8-f192b26557f8"
 DEPTS = {"75","77","78","91","92","93","94","95"}
 UA = "LogementAbordablePersonalMonitor/1.0 (public rental-listing availability check)"
 STATE = Path(__file__).with_name("seen.json")
+PAGE_SIZE = 200
 
 def canonical_typology(value):
     value = str(value or "").strip().upper()
@@ -59,32 +60,58 @@ def post_json(url, payload, headers=None):
     req = urllib.request.Request(url, data=json.dumps(payload).encode(),
         headers={"Accept":"application/json","Content-Type":"application/json",
                  "User-Agent":UA, **(headers or {})}, method="POST")
+    started = time.perf_counter()
+    request_label = url.split("?")[-1] if "?" in url else "request"
+    print(f"HTTP début : {request_label}", flush=True)
     try:
         with urllib.request.urlopen(req, timeout=30) as response:
-            return json.load(response)
+            result = json.load(response)
+            print(f"HTTP terminé : {request_label} en {time.perf_counter()-started:.2f} s", flush=True)
+            return result
     except urllib.error.HTTPError as error:
+        print(f"HTTP échoué : {request_label} après {time.perf_counter()-started:.2f} s (code {error.code})", flush=True)
         raise RuntimeError(f"HTTP {error.code} pour {url.split('?')[0]}. Exécution arrêtée.") from None
+    except Exception:
+        print(f"HTTP échoué : {request_label} après {time.perf_counter()-started:.2f} s", flush=True)
+        raise
 
 def fetch(max_rent):
     payload = {"maxRent":max_rent or None,"municipalities":[{"code":"75056","postcode":"75001"}],
                "productGuids":[PRODUCT],"searchRadiusInKm":100,"typologyCodes":[]}
     all_offers = {}
     page = 0
+    total_pages = None
+    received_count = 0
     while True:
-        response = post_json(f"{API}?size=20&page={page}", payload)
+        page_started = time.perf_counter()
+        response = post_json(f"{API}?size={PAGE_SIZE}&page={page}", payload)
         if response.get("code") != "DEM21" or not isinstance(response.get("data"),list):
             raise RuntimeError("Réponse API inattendue : aucune mise à jour du cache.")
         if response.get("currentPage") != page:
             raise RuntimeError("Pagination incohérente.")
-        total_pages = response.get("totalPages")
-        if not isinstance(total_pages,int) or total_pages > 100:
+        response_total_pages = response.get("totalPages")
+        if (not isinstance(response_total_pages, int) or isinstance(response_total_pages, bool)
+                or response_total_pages < 0 or response_total_pages > 100):
             raise RuntimeError("Pagination inattendue.")
+        if total_pages is None:
+            total_pages = response_total_pages
+            total_items = response.get("totalElements", response.get("totalItems"))
+            total_label = str(total_items) if isinstance(total_items, int) else "inconnu"
+            print(f"Résultats API : {total_label} annonce(s), {total_pages} page(s) au total.", flush=True)
+        elif response_total_pages != total_pages:
+            raise RuntimeError("Le nombre de pages a changé pendant la pagination.")
+        received_count += len(response["data"])
+        print(f"Page {page + 1}/{total_pages} : {len(response['data'])} annonce(s) reçue(s), "
+              f"{received_count} annonce(s) cumulée(s), "
+              f"{time.perf_counter()-page_started:.2f} s pour la page.", flush=True)
         for offer in response["data"]:
             all_offers[str(offer["id"])] = offer
-        if page+1 >= total_pages:
+        if page+1 >= total_pages or total_pages == 0:
             break
         page += 1
-        time.sleep(1)
+    unique_count = len(all_offers)
+    print(f"Récupération terminée : {unique_count} annonce(s) distincte(s) "
+          f"sur {total_pages} page(s).", flush=True)
     return list(all_offers.values())
 
 def parse(o, max_rent, filters=None):
