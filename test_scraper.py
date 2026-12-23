@@ -1,6 +1,12 @@
-import unittest, os
+import io
+import json
+import os
+import unittest
+from contextlib import redirect_stdout
 from decimal import Decimal
-from scraper import parse, key, PRODUCT, fetch, Filters, summary, email
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from scraper import parse, key, PRODUCT, fetch, Filters, summary, email, main
 from unittest.mock import patch
 
 def offer(postcode="78140", price=261.89, product=PRODUCT, nur=False):
@@ -44,12 +50,21 @@ class TestMonitor(unittest.TestCase):
     def test_republication(self):
         o=parse(offer(),600)
         self.assertNotEqual(key(o),key({**o,"publication":"2026-12-23"}))
-    @patch("scraper.time.sleep")
     @patch("scraper.post_json")
-    def test_pagination(self,post,_sleep):
-        post.side_effect=[{"code":"DEM21","currentPage":0,"totalPages":2,"data":[offer()]},
-            {"code":"DEM21","currentPage":1,"totalPages":2,"data":[{**offer(),"id":2}]}]
-        self.assertEqual(len(fetch(600)),2)
+    def test_pagination(self,post):
+        post.side_effect=[{"code":"DEM21","currentPage":0,"totalPages":2,"totalItems":2,"data":[offer()]},
+            {"code":"DEM21","currentPage":1,"totalPages":2,"totalItems":2,"data":[{**offer(),"id":2}]}]
+        self.assertEqual(len(fetch()),2)
+        self.assertEqual(post.call_count, 2)
+    @patch("scraper.PAGE_SIZE", 1)
+    @patch("scraper.post_json")
+    def test_pagination_without_item_total(self, post):
+        post.side_effect = [
+            {"code": "DEM21", "currentPage": 0, "totalPages": 2, "data": [offer()]},
+            {"code": "DEM21", "currentPage": 1, "totalPages": 2, "data": [{**offer(), "id": 2}]},
+        ]
+        self.assertEqual(len(fetch()), 2)
+        self.assertEqual(post.call_count, 2)
     def test_departments(self):
         f=Filters(departments=frozenset({"92"}))
         self.assertIsNone(parse(offer(),600,f))
@@ -88,6 +103,240 @@ class TestMonitor(unittest.TestCase):
     @patch("scraper.post_json")
     def test_unlimited_api(self,post):
         post.return_value={"code":"DEM21","currentPage":0,"totalPages":0,"data":[]}
-        self.assertEqual(fetch(0),[])
+        self.assertEqual(fetch(),[])
         self.assertIsNone(post.call_args.args[1]["maxRent"])
+
+
+def api_page(offers, current=0, pages=1, total=None):
+    return {"code": "DEM21", "currentPage": current, "totalPages": pages,
+            "totalElements": len(offers) if total is None else total, "data": offers}
+
+
+class TestAvailability(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        self.state = Path(directory) / "seen.json"
+        self.enterContext(patch("scraper.STATE", self.state))
+        self.post = self.enterContext(patch("scraper.post_json"))
+        self.send = self.enterContext(patch("scraper.email"))
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.offer = offer()
+        self.reference = key(parse(self.offer, 0))
+
+    def run_monitor(self, offers=(), filters=None, dry_run=False, responses=None):
+        self.send.reset_mock()
+        self.post.reset_mock()
+        if responses is None:
+            responses = [api_page(list(offers), pages=1 if offers else 0)]
+        self.post.side_effect = responses
+        argv = ["scraper.py", "--dry-run"] if dry_run else ["scraper.py"]
+        with patch.dict(os.environ, filters or {}, clear=True), patch("sys.argv", argv):
+            main()
+        if not self.send.called:
+            return []
+        self.send.assert_called_once()
+        return [key(o) for o in self.send.call_args.args[0]]
+
+    def entries(self):
+        return json.loads(self.state.read_text(encoding="utf-8"))["offers"]
+
+    def assert_missing(self, count):
+        self.assertEqual(self.entries()[self.reference]["missing_checks"], count)
+
+    def withdraw(self):
+        for count in range(1, 4):
+            self.assertEqual(self.run_monitor(), [])
+            self.assert_missing(count)
+
+    def test_new_stable_withdrawn_and_available_again(self):
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+        self.assertTrue(self.entries()[self.reference]["notified"])
+        self.assertEqual(self.run_monitor([self.offer]), [])
+        self.assert_missing(0)
+        self.withdraw()
+        self.assertEqual(self.run_monitor(), [])
+        self.assert_missing(3)
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+        self.assert_missing(0)
+        self.assertEqual(self.run_monitor([self.offer]), [])
+
+    def test_short_absences_reset_on_presence(self):
+        self.run_monitor([self.offer])
+        for duration in (1, 2, 1, 2):
+            with self.subTest(duration=duration):
+                for count in range(1, duration+1):
+                    self.assertEqual(self.run_monitor(), [])
+                    self.assert_missing(count)
+                self.assertEqual(self.run_monitor([self.offer]), [])
+                self.assert_missing(0)
+
+    def test_new_publication_date(self):
+        self.run_monitor([self.offer])
+        republished = {**self.offer, "startDateOfPublication": "2026-12-23"}
+        new_reference = key(parse(republished, 0))
+        self.assertEqual(self.run_monitor([republished]), [new_reference])
+        self.assertEqual(self.run_monitor([republished]), [])
+        self.assertEqual(set(self.entries()), {self.reference, new_reference})
+        self.assertTrue(self.entries()[self.reference]["notified"])
+
+    def test_republication_of_filtered_offer(self):
+        self.assertEqual(self.run_monitor([self.offer], {"FILTER_MAX_RENT": "200"}), [])
+        republished = {**self.offer, "startDateOfPublication": "2026-12-23"}
+        new_reference = key(parse(republished, 0))
+        self.assertEqual(self.run_monitor([republished]), [new_reference])
+        self.assertFalse(self.entries()[self.reference]["notified"])
+
+    def test_migration_preserves_history_and_only_notifies_unknown_keys(self):
+        old_reference = "42@2026-01-01"
+        self.state.write_text(json.dumps([self.reference, old_reference]), encoding="utf-8")
+        new_offer = {**self.offer, "id": 2}
+        new_reference = key(parse(new_offer, 0))
+        self.assertEqual(self.run_monitor([self.offer, new_offer]), [new_reference])
+        self.assertEqual(self.entries(), {
+            self.reference: {"missing_checks": 0, "notified": True},
+            old_reference: {"missing_checks": 1, "notified": True},
+            new_reference: {"missing_checks": 0, "notified": True},
+        })
+        self.assertEqual(self.run_monitor([self.offer, new_offer]), [])
+
+    def test_migration_is_saved_without_email(self):
+        self.state.write_text(json.dumps([self.reference]), encoding="utf-8")
+        self.assertEqual(self.run_monitor([self.offer]), [])
+        self.assertEqual(self.entries()[self.reference], {"missing_checks": 0, "notified": True})
+        self.withdraw()
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+
+    def test_all_offers_are_tracked_and_only_matching_offers_notified(self):
+        expensive = {**offer(price=900), "id": 2}
+        expensive_reference = key(parse(expensive, 0))
+        self.assertEqual(self.run_monitor([self.offer, expensive], {"FILTER_MAX_RENT": "600"}),
+                         [self.reference])
+        self.assertEqual(self.entries()[expensive_reference], {"missing_checks": 0, "notified": False})
+        payload = self.post.call_args.args[1]
+        self.assertEqual(payload, {"maxRent": None,
+            "municipalities": [{"code": "75056", "postcode": "75001"}],
+            "productGuids": [PRODUCT], "searchRadiusInKm": 100, "typologyCodes": []})
+        self.assertEqual(self.post.call_count, 1)
+
+    def test_filter_changes_do_not_change_availability(self):
+        self.offer["lodging"]["lodgingTypology"] = {"code": "T3", "label": "T3"}
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+        initial_payload = self.post.call_args.args[1]
+        restrictions = {"FILTER_MAX_RENT": "200", "FILTER_DEPARTMENTS": "92",
+                        "FILTER_MIN_SURFACE": "20", "FILTER_MIN_ROOMS": "4",
+                        "FILTER_MAX_ROOMS": "2", "FILTER_TYPOLOGIES": "T1"}
+        for name, value in restrictions.items():
+            with self.subTest(filter=name):
+                for _ in range(3):
+                    self.assertEqual(self.run_monitor([self.offer], {name: value}), [])
+                    self.assert_missing(0)
+                    self.assertEqual(self.post.call_args.args[1], initial_payload)
+                self.assertEqual(self.run_monitor([self.offer]), [])
+                self.assert_missing(0)
+
+    def test_previously_filtered_offer_notified_only_on_actual_reappearance(self):
+        restricted = {"FILTER_MAX_RENT": "200"}
+        self.assertEqual(self.run_monitor([self.offer], restricted), [])
+        self.assertEqual(self.entries()[self.reference], {"missing_checks": 0, "notified": False})
+        self.assertEqual(self.run_monitor([self.offer]), [])
+        self.withdraw()
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+
+    def test_reappearance_outside_filters_is_still_tracked(self):
+        self.run_monitor([self.offer])
+        self.withdraw()
+        self.assertEqual(self.run_monitor([self.offer], {"FILTER_DEPARTMENTS": "92"}), [])
+        self.assert_missing(0)
+        self.assertEqual(self.run_monitor([self.offer]), [])
+        self.withdraw()
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+
+    def test_nonmatching_fixed_criteria_do_not_hide_available_offer(self):
+        self.run_monitor([self.offer])
+        changed = {**self.offer, "isDemandUniqueNumberRequired": True}
+        for _ in range(3):
+            self.assertEqual(self.run_monitor([changed]), [])
+            self.assert_missing(0)
+        self.assertEqual(self.run_monitor([self.offer]), [])
+
+    def test_presence_on_last_page_resets_absence_counter(self):
+        self.run_monitor([self.offer])
+        self.run_monitor()
+        self.run_monitor()
+        responses = [api_page([{**offer(price=900), "id": 2}], pages=2, total=2),
+                     api_page([self.offer], current=1, pages=2, total=2)]
+        self.assertEqual(self.run_monitor(filters={"FILTER_MAX_RENT": "600"}, responses=responses), [])
+        self.assertEqual(self.post.call_count, 2)
+        self.assert_missing(0)
+
+    def test_errors_and_incomplete_pages_leave_state_intact(self):
+        self.run_monitor([self.offer])
+        self.run_monitor()
+        self.run_monitor()
+        before = self.state.read_bytes()
+        first_page = api_page([{**self.offer, "id": 2}], pages=2, total=2)
+        last_page = api_page([{**self.offer, "id": 3}], current=1, pages=2, total=2)
+        failures = {
+            "API error": [RuntimeError("HTTP 503")],
+            "bad response": [{**api_page([]), "code": "ERROR"}],
+            "timeout on second page": [first_page, TimeoutError()],
+            "wrong page": [first_page, {**last_page, "currentPage": 0}],
+            "changing page count": [first_page, {**last_page, "totalPages": 3}],
+            "changing item count": [first_page, {**last_page, "totalElements": 3}],
+            "empty last page": [first_page, {**last_page, "data": []}],
+            "duplicate offer": [first_page, {**last_page, "data": first_page["data"]}],
+            "short intermediate page without total": [
+                {"code": "DEM21", "currentPage": 0, "totalPages": 2, "data": first_page["data"]},
+                {"code": "DEM21", "currentPage": 1, "totalPages": 2, "data": last_page["data"]},
+            ],
+            "missing offer id": [api_page([{**self.offer, "id": None}])],
+            "missing item": [api_page([], total=1)],
+            "incomplete totalItems": [{"code": "DEM21", "currentPage": 0,
+                                      "totalPages": 1, "totalItems": 2, "data": [self.offer]}],
+        }
+        for name, responses in failures.items():
+            with self.subTest(error=name):
+                with self.assertRaises((RuntimeError, TimeoutError)):
+                    self.run_monitor(responses=responses)
+                self.send.assert_not_called()
+                self.assertEqual(self.state.read_bytes(), before)
+        self.assert_missing(2)
+        self.assertEqual(self.run_monitor([self.offer]), [])
+        self.assert_missing(0)
+
+    def test_dry_run_does_not_create_state_or_send_mail(self):
+        self.assertEqual(self.run_monitor([self.offer], dry_run=True), [])
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.state.with_suffix(".tmp").exists())
+
+    def test_dry_run_does_not_migrate_or_update_state(self):
+        self.state.write_text(json.dumps([self.reference]), encoding="utf-8")
+        original = self.state.read_bytes()
+        self.assertEqual(self.run_monitor([self.offer], dry_run=True), [])
+        self.assertEqual(self.state.read_bytes(), original)
+        self.run_monitor([self.offer])
+        self.run_monitor()
+        self.run_monitor()
+        before = self.state.read_bytes()
+        self.assertEqual(self.run_monitor(dry_run=True), [])
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.run_monitor([self.offer]), [])
+        self.withdraw()
+        before = self.state.read_bytes()
+        self.assertEqual(self.run_monitor([self.offer], dry_run=True), [])
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+
+    def test_email_failure_is_retried_without_losing_reappearance(self):
+        self.run_monitor([self.offer])
+        self.withdraw()
+        before = self.state.read_bytes()
+        self.send.side_effect = RuntimeError("Resend failed")
+        with self.assertRaises(RuntimeError):
+            self.run_monitor([self.offer])
+        self.assertEqual(self.state.read_bytes(), before)
+        self.send.side_effect = None
+        self.assertEqual(self.run_monitor([self.offer]), [self.reference])
+
+
 if __name__=="__main__":unittest.main()

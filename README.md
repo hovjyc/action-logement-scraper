@@ -50,6 +50,8 @@ Dans **Settings** → **Secrets and variables** → **Actions** → onglet **Var
 
 Départements disponibles : `75` Paris, `77` Seine-et-Marne, `78` Yvelines, `91` Essonne, `92` Hauts-de-Seine, `93` Seine-Saint-Denis, `94` Val-de-Marne, `95` Val-d’Oise. Laisser `FILTER_DEPARTMENTS` vide pour ne pas limiter par département. Laisser `FILTER_TYPOLOGIES` vide pour accepter tous les types.
 
+Le programme récupère toutes les annonces de logement abordable dans un rayon de 100 km autour de Paris. Les filtres sont appliqués localement pour décider quelles annonces déclenchent un e-mail. Modifier un filtre ne change pas l'état de disponibilité des annonces déjà suivies et ne déclenche pas d'alerte à lui seul.
+
 Exemple : renseigner `600` pour `FILTER_MAX_RENT`, `75,77,78,91,92,93,94,95` pour `FILTER_DEPARTMENTS`, et laisser les autres valeurs vides pour accepter toute taille et tout type.
 
 ![Exemple de réglage d’un filtre](docs/images/05-variables.png)
@@ -64,7 +66,9 @@ Exemple : renseigner `600` pour `FILTER_MAX_RENT`, `75,77,78,91,92,93,94,95` pou
 5. Ouvrir l’exécution terminée pour voir si des annonces correspondent. Ce test n’envoie pas de mail et ne modifie pas l’historique.
 ![Lancer le premier test](docs/images/08-action.png)
 
-Après ce test, les vérifications programmées envoient un e-mail lorsqu’une nouvelle annonce correspond. Aucun message ne part s’il n’y a pas de nouvelle annonce.
+Après ce test, les vérifications programmées envoient un e-mail lorsqu’une nouvelle annonce ou une annonce de nouveau disponible correspond aux filtres. Une annonce est considérée comme retirée après trois vérifications complètes et réussies successives durant lesquelles elle est absente. Une erreur API, un délai dépassé ou une pagination incomplète laisse son compteur intact. Si elle réapparaît après un retrait confirmé, elle peut déclencher une nouvelle alerte avec la même référence et la même date de publication. Une annonce avec une nouvelle date de publication peut également déclencher une alerte.
+
+Le fichier `seen.json` conserve l'historique et suit la disponibilité de toutes les annonces de la zone, y compris celles hors filtres. L'ancien format est migré automatiquement sans renvoyer les annonces déjà signalées qui sont toujours disponibles. L'état est sauvegardé après chaque vérification réussie, même en l'absence d'e-mail. Le mode `dry_run` ne modifie aucun fichier et n'envoie aucun message.
 
 
 
