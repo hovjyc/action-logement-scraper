@@ -1,0 +1,52 @@
+name: Surveillance logement abordable
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Tester sans envoyer de mail ni modifier le cache
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency:
+  group: affordable-housing-monitor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Vérifier les offres
+        env:
+          FILTER_MAX_RENT: ${{ vars.FILTER_MAX_RENT || '600' }}
+          FILTER_DEPARTMENTS: ${{ vars.FILTER_DEPARTMENTS }}
+          FILTER_MIN_ROOMS: ${{ vars.FILTER_MIN_ROOMS }}
+          FILTER_MAX_ROOMS: ${{ vars.FILTER_MAX_ROOMS }}
+          FILTER_MIN_SURFACE: ${{ vars.FILTER_MIN_SURFACE }}
+          FILTER_TYPOLOGIES: ${{ vars.FILTER_TYPOLOGIES }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO || vars.EMAIL_TO }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM || 'onboarding@resend.dev' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python scraper.py --dry-run
+          else
+            python scraper.py
+          fi
+      - name: Enregistrer les références signalées
+        if: success()
+        run: |
+          if [ -n "$(git status --porcelain -- seen.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add seen.json
+            git commit -m "Update notified offer references"
+            git push
+          fi
