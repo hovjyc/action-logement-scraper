@@ -57,14 +57,16 @@ Exemple : renseigner `600` pour `FILTER_MAX_RENT`, `75,77,78,91,92,93,94,95` pou
 ## 5. Activer les Actions et faire un premier test
 
 1. Dans **Settings** → **Actions** → **General**, autoriser les Actions si GitHub le demande, puis enregistrer.
+![Lancer le premier test](docs/images/07-tester.png)
 2. Cliquer sur l’onglet **Actions** du dépôt. Si GitHub affiche une demande d’activation, cliquer sur le bouton de confirmation proposé.
 3. Dans la liste de gauche, choisir **Surveillance logement abordable**, puis **Run workflow**.
-4. Laisser la branche `main` et la case **dry_run** cochée. Cliquer sur **Run workflow**.
+4. Laisser la branche `master` et la case **dry_run** cochée. Cliquer sur **Run workflow**.
 5. Ouvrir l’exécution terminée pour voir si des annonces correspondent. Ce test n’envoie pas de mail et ne modifie pas l’historique.
+![Lancer le premier test](docs/images/08-action.png)
 
 Après ce test, les vérifications programmées envoient un e-mail lorsqu’une nouvelle annonce correspond. Aucun message ne part s’il n’y a pas de nouvelle annonce.
 
-![Lancer le premier test](docs/images/07-tester.png)
+
 
 ## 6. Modifier les critères ou arrêter les alertes
 
