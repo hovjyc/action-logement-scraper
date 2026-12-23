@@ -1,56 +1,73 @@
-# Alerte logement abordable Action Logement (GitHub Actions)
+﻿# Alertes logement abordable
 
-Projet indépendant pour suivre les offres publiques de logement-actionlogement.fr. Aucun compte sur le site n'est nécessaire pour lire les offres. Pas de candidature automatique.
+Recevoir un e-mail lorsqu’une nouvelle annonce correspondant aux critères apparaît sur [le portail Action Logement](https://logement-actionlogement.fr/). Le programme tourne sur les serveurs GitHub, même lorsque l’ordinateur est éteint. Après activation, une vérification est programmée environ toutes les 5 minutes.
 
-## Installation GitHub
+## 1. Créer un compte GitHub et faire une copie
 
-1. Crée un dépôt GitHub vide. Un dépôt public bénéficie généralement des runners standard gratuits ; un dépôt privé peut consommer tes minutes incluses. Ne publie pas de données personnelles.
-2. Décompresse ce dossier et importe tous les fichiers, **y compris le dossier caché .github**. Une méthode simple en terminal, dans ce dossier :
+1. Ouvrir [github.com/signup](https://github.com/signup) et créer un compte.
+2. Ouvrir le [dépôt du programme](https://github.com/hovjyc/action-logement-scraper).
+3. Cliquer sur **Fork**, choisir son compte dans **Owner**, puis cliquer sur **Create fork**.
+4. Continuer dans cette copie personnelle du dépôt.
 
-    git init
-    git add .
-    git commit -m "Add affordable housing monitor"
-    git branch -M main
-    git remote add origin https://github.com/VOTRE_COMPTE/VOTRE_DEPOT.git
-    git push -u origin main
+![Repérer le bouton Fork](docs/images/01-fork.png)
 
-3. Crée un compte sur resend.com. Récupère une clé API. En mode test, l'expéditeur onboarding@resend.dev peut nécessiter que le destinataire soit l'adresse du propriétaire du compte Resend ; pour envoyer à d'autres, configure un domaine d'envoi vérifié.
-4. Dans GitHub : Settings > Secrets and variables > Actions > Secrets, ajoute RESEND_API_KEY et EMAIL_TO (adresse du destinataire). Sous Variables ajoute les paramètres facultatifs ci-dessous. EMAIL_TO peut aussi être une Variable comme dans le scraper AL'in, mais un Secret est recommandé pour protéger l’adresse du destinataire.
-5. Dans Settings > Actions > General, autorise les workflows et vérifie que le workflow peut écrire dans le dépôt (permissions contents:write et politique de branche compatibles). Le fichier seen.json ne contient que les références et dates de publication des annonces déjà notifiées. Ne publie jamais de token.
-6. Dans Actions > Surveillance logement abordable > Run workflow, laisse dry_run coché pour le premier essai. Consulte le journal « Vérifier les offres ». Si les offres sont visibles, relance avec dry_run décoché pour vérifier l'envoi de mail.
-7. Le workflow planifié est ensuite prévu toutes les 5 minutes. Les exécutions GitHub peuvent être retardées ou omises ; un dépôt public inactif peut voir les workflows programmés désactivés. Vérifie régulièrement les exécutions et notifications d'échec.
+## 2. Créer un compte Resend et une clé
 
-## Variables personnalisables (Settings > Secrets and variables > Actions > Variables)
+1. Créer un compte sur [resend.com/signup](https://resend.com/signup), avec l’adresse qui recevra les alertes.
+2. Ouvrir [API Keys](https://resend.com/api-keys), puis cliquer sur **Create API Key**.
+3. Dans **Name**, saisir `ActionLogement`. Dans **Permission**, choisir **Sending access**.
+4. Créer la clé et la copier. Elle commence par `re_`. La garder secrète.
 
-| Nom | Défaut | Signification |
-|---|---|---|
-| EMAIL_FROM | onboarding@resend.dev | Expéditeur Resend |
-| EMAIL_TO | vide | Destinataire (Secret recommandé, priorité sur Variable) |
-| FILTER_DEPARTMENTS | vide | Sous-ensemble facultatif des 8 départements franciliens couverts |
-| FILTER_MAX_RENT | 0 | Loyer mensuel affiché maximum en euros ; 0 = aucune limite |
-| FILTER_MIN_ROOMS | 0 | Nombre minimal de pièces ; 0 = pas de limite |
-| FILTER_MAX_ROOMS | 0 | Nombre maximal de pièces ; 0 = pas de limite |
-| FILTER_MIN_SURFACE | 0 | Surface minimale en m² ; 0 = pas de limite |
-| FILTER_TYPOLOGIES | vide | T1,T1BIS,T2,T3,T4,T5 (T5 inclut les T6 et plus) |
+![Repérer la création de clé Resend](docs/images/02-resend.png)
 
-Une variable vide désactive le filtre correspondant. Tous les critères renseignés sont cumulatifs. Le nombre de pièces est déduit de la typologie ; T1P / T1' sont interprétés comme T1BIS (une pièce). Un type ou une surface inconnue est exclu quand le critère correspondant est activé. La catégorie logement abordable reste obligatoire.
+Avec l’expéditeur par défaut, Resend envoie les alertes à l’adresse de son compte. Aucun domaine supplémentaire n’est nécessaire.
 
-Exemple facultatif : FILTER_DEPARTMENTS=75,92 ; FILTER_MAX_RENT=600 ; FILTER_MIN_SURFACE=20 ; FILTER_TYPOLOGIES=T1,T1BIS,T2.
+## 3. Ajouter les deux secrets GitHub
 
-## Fonctionnement
-- Requête POST vers /api/v1/demands/public/offers-overview (endpoint public fourni par l'utilisateur).
-- productGuids = 712f4424-7590-4912-8ed8-f192b26557f8 (Patrimoine Pérenne).
-- 100 km autour de Paris, selon le périmètre transmis à l'API ; filtre de département désactivé par défaut.
-- Loyer affiché sans plafond par défaut (0), mensualité, appartement/maison, sans numéro unique obligatoire.
-- Pagination de 20 offres, arrêt en cas d'erreur. Un mail regroupant les nouvelles offres par vérification, puis sauvegarde de leurs références.
-- Nouvelle annonce = référence + date de publication non déjà signalées (une republication avec nouvelle date est signalée).
-- Statistiques : nombre d'offres visibles, publications des sept derniers jours et départements. Les offres retirées avant une vérification sont absentes des résultats.
+Dans la copie personnelle du dépôt : **Settings** → **Secrets and variables** → **Actions** → onglet **Secrets** → **New repository secret**.
 
-## Test local
-Python 3.12, standard library seulement. Sous Windows, le fuseau Europe/Paris peut nécessiter pip install tzdata.
+Créer ces deux secrets, chacun avec **Name**, **Secret**, puis **Add secret** :
 
-    python -m unittest -v
-    python scraper.py --dry-run
+| Name | Valeur à renseigner |
+| --- | --- |
+| `RESEND_API_KEY` | La clé copiée dans Resend (`re_…`) |
+| `EMAIL_TO` | L’adresse e-mail du compte Resend |
 
-## Validation et limites
-La requête directe avec User-Agent descriptif a effectivement répondu HTTP 200 le 23 décembre 2026 à la recherche de 600 € : 19 résultats dans un rayon de 100 km, deux en Île-de-France. Pas de déploiement/test effectué sur les runners GitHub eux-mêmes. Le portail peut refuser l'accès depuis un autre environnement. En cas de 403/429, le script s'arrête sans tenter de contourner le contrôle. Désactiver le workflow en cas de refus répété et vérifier l'autorisation du fournisseur de surveiller les annonces via API avant de relancer. Le rayon ne garantit pas une couverture exhaustive de toutes les communes franciliennes. Le montant affiché ne garantit pas l'absence de charges externes en sus, l'offre est à contrôler. Les journaux du dépôt public affichent des informations d'annonces publiques, jamais les secrets volontairement.
+![Ouvrir les réglages GitHub](docs/images/03-acces-reglages.png)
+
+## 4. Régler les filtres
+
+Dans **Settings** → **Secrets and variables** → **Actions** → onglet **Variables**, cliquer sur **New repository variable**. Pour chaque filtre, saisir **Name** et **Value**, puis cliquer sur **Add variable**. Les filtres laissés vides gardent leur valeur par défaut : aucun plafond, minimum ou maximum.
+
+| Name | Exemple de Value | Effet |
+| --- | --- | --- |
+| `FILTER_MAX_RENT` | `600` | Loyer affiché au maximum de 600 € ; `0` = pas de plafond |
+| `FILTER_DEPARTMENTS` | `75,92` | Paris et Hauts-de-Seine ; codes séparés par des virgules |
+| `FILTER_MIN_ROOMS` | `2` | Au moins 2 pièces ; `0` = aucune limite minimale |
+| `FILTER_MAX_ROOMS` | `3` | Au plus 3 pièces ; `0` = aucune limite maximale |
+| `FILTER_MIN_SURFACE` | `20` | Au moins 20 m² ; `0` = aucune surface minimale |
+| `FILTER_TYPOLOGIES` | `T1,T2` | Types autorisés, séparés par des virgules ; valeurs : `T1`, `T1BIS`, `T2`, `T3`, `T4`, `T5` |
+
+Départements disponibles : `75` Paris, `77` Seine-et-Marne, `78` Yvelines, `91` Essonne, `92` Hauts-de-Seine, `93` Seine-Saint-Denis, `94` Val-de-Marne, `95` Val-d’Oise. Laisser `FILTER_DEPARTMENTS` vide pour ne pas limiter par département. Laisser `FILTER_TYPOLOGIES` vide pour accepter tous les types.
+
+Exemple : renseigner `600` pour `FILTER_MAX_RENT`, `75,77,78,91,92,93,94,95` pour `FILTER_DEPARTMENTS`, et laisser les autres valeurs vides pour accepter toute taille et tout type.
+
+![Exemple de réglage d’un filtre](docs/images/05-variables.png)
+
+## 5. Activer les Actions et faire un premier test
+
+1. Dans **Settings** → **Actions** → **General**, autoriser les Actions si GitHub le demande, puis enregistrer.
+2. Cliquer sur l’onglet **Actions** du dépôt. Si GitHub affiche une demande d’activation, cliquer sur le bouton de confirmation proposé.
+3. Dans la liste de gauche, choisir **Surveillance logement abordable**, puis **Run workflow**.
+4. Laisser la branche `main` et la case **dry_run** cochée. Cliquer sur **Run workflow**.
+5. Ouvrir l’exécution terminée pour voir si des annonces correspondent. Ce test n’envoie pas de mail et ne modifie pas l’historique.
+
+Après ce test, les vérifications programmées envoient un e-mail lorsqu’une nouvelle annonce correspond. Aucun message ne part s’il n’y a pas de nouvelle annonce.
+
+![Lancer le premier test](docs/images/07-tester.png)
+
+## 6. Modifier les critères ou arrêter les alertes
+
+Pour changer un critère, revenir dans **Settings** → **Secrets and variables** → **Actions** → **Variables**, modifier la valeur voulue et enregistrer. Le changement s’applique à la prochaine vérification.
+
+Pour arrêter les alertes, ouvrir **Actions** → **Surveillance logement abordable**, cliquer sur **…**, puis **Disable workflow**. Pour les reprendre, revenir au même endroit et cliquer sur **Enable workflow**.
