@@ -70,7 +70,7 @@ Après ce test, les vérifications programmées envoient un e-mail lorsqu’une 
 
 Le fichier `seen.json` conserve l'historique et suit la disponibilité de toutes les annonces de la zone, y compris celles hors filtres. L'ancien format est migré automatiquement sans renvoyer les annonces déjà signalées qui sont toujours disponibles. L'état est sauvegardé après chaque vérification réussie, même en l'absence d'e-mail. Le mode `dry_run` ne modifie aucun fichier et n'envoie aucun message.
 
-
+Le titre d'un commit automatique indique ce qui a changé, par exemple `Annonces : 2 ajouts, 1 retrait, 1 retour`. Un retour est identifié par la référence de l'annonce, même si sa date de publication a changé. Un ajustement des compteurs d'absence peut produire un commit intitulé `Annonces : suivi de disponibilité`.
 
 ## 6. Modifier les critères ou arrêter les alertes
 

@@ -24,6 +24,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Vérifier les offres
+        id: check_offers
         env:
           FILTER_MAX_RENT: ${{ vars.FILTER_MAX_RENT || '0' }}
           FILTER_DEPARTMENTS: ${{ vars.FILTER_DEPARTMENTS }}
@@ -43,11 +44,13 @@ jobs:
           fi
       - name: Enregistrer l'état de disponibilité des annonces
         if: success()
+        env:
+          COMMIT_TITLE: ${{ steps.check_offers.outputs.commit_title }}
         run: |
           if [ -n "$(git status --porcelain -- seen.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add seen.json
-            git commit -m "Update offer availability state"
+            git commit -m "$COMMIT_TITLE"
             git push
           fi

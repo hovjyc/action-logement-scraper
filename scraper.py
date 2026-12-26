@@ -218,6 +218,32 @@ def update_seen(seen, visible, notified):
         if k in notified:
             entry["notified"] = True
 
+
+def offer_availability(seen):
+    available = set()
+    withdrawn = set()
+    for publication, entry in seen.items():
+        offer_id = publication.split("@", 1)[0]
+        if entry["missing_checks"] < ABSENCE_CHECKS:
+            available.add(offer_id)
+        else:
+            withdrawn.add(offer_id)
+    # Une annonce peut avoir plusieurs dates de publication dans l'historique.
+    return available, withdrawn - available
+
+
+def availability_commit_title(previous, current):
+    previously_available, previously_withdrawn = previous
+    available, withdrawn = current
+    changes = (
+        (len(available - previously_available - previously_withdrawn), "ajout"),
+        (len(withdrawn & previously_available), "retrait"),
+        (len(available & previously_withdrawn), "retour"),
+    )
+    parts = [f"{count} {label}{'s' if count > 1 else ''}" for count, label in changes if count]
+    return "Annonces : " + (", ".join(parts) or "suivi de disponibilité")
+
+
 def summary(o):
     return (f"{o['city']} ({o['postcode']}) – {o['typology']} – {o['area']} m²\n"
             f"Loyer affiché : {o['rent']:.2f} € / mois\n"
@@ -273,8 +299,13 @@ def main():
         return
     if fresh:
         email(fresh)
+    previous_availability = offer_availability(seen)
     update_seen(seen, visible, {key(o) for o in fresh})
     save_seen(seen)
+    if output_path := os.getenv("GITHUB_OUTPUT"):
+        title = availability_commit_title(previous_availability, offer_availability(seen))
+        with open(output_path, "a", encoding="utf-8") as output:
+            print(f"commit_title={title}", file=output)
 
 if __name__=="__main__":
     main()

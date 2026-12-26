@@ -123,14 +123,17 @@ class TestAvailability(unittest.TestCase):
         self.offer = offer()
         self.reference = key(parse(self.offer, 0))
 
-    def run_monitor(self, offers=(), filters=None, dry_run=False, responses=None):
+    def run_monitor(self, offers=(), filters=None, dry_run=False, responses=None, github_output=None):
         self.send.reset_mock()
         self.post.reset_mock()
         if responses is None:
             responses = [api_page(list(offers), pages=1 if offers else 0)]
         self.post.side_effect = responses
         argv = ["scraper.py", "--dry-run"] if dry_run else ["scraper.py"]
-        with patch.dict(os.environ, filters or {}, clear=True), patch("sys.argv", argv):
+        env = dict(filters or {})
+        if github_output is not None:
+            env["GITHUB_OUTPUT"] = str(github_output)
+        with patch.dict(os.environ, env, clear=True), patch("sys.argv", argv):
             main()
         if not self.send.called:
             return []
@@ -159,6 +162,35 @@ class TestAvailability(unittest.TestCase):
         self.assertEqual(self.run_monitor([self.offer]), [self.reference])
         self.assert_missing(0)
         self.assertEqual(self.run_monitor([self.offer]), [])
+
+    def test_commit_title_follows_confirmed_withdrawal(self):
+        output = self.state.with_name("github-output")
+        checks = (
+            ([self.offer], "1 ajout"),
+            ([], "suivi de disponibilité"),
+            ([self.offer], "suivi de disponibilité"),
+            ([], "suivi de disponibilité"),
+            ([], "suivi de disponibilité"),
+            ([], "1 retrait"),
+            ([self.offer], "1 retour"),
+        )
+        for offers, title in checks:
+            with self.subTest(title=title):
+                output.write_text("", encoding="utf-8")
+                self.run_monitor(offers, github_output=output)
+                self.assertEqual(output.read_text(encoding="utf-8"), f"commit_title=Annonces : {title}\n")
+
+    def test_commit_title_combines_changes_using_offer_ids(self):
+        self.state.write_text(json.dumps({"version": 1, "offers": {
+            self.reference: {"missing_checks": 3, "notified": False},
+            "1@2026-12-22": {"missing_checks": 2, "notified": False},
+            "2@2026-12-22": {"missing_checks": 2, "notified": False},
+        }}), encoding="utf-8")
+        republished = {**self.offer, "startDateOfPublication": "2026-12-23"}
+        offers = [republished, {**republished, "id": 2}, {**self.offer, "id": 3}, {**self.offer, "id": 4}]
+        output = self.state.with_name("github-output")
+        self.assertEqual(self.run_monitor(offers, {"FILTER_MAX_RENT": "200"}, github_output=output), [])
+        self.assertEqual(output.read_text(encoding="utf-8"), "commit_title=Annonces : 2 ajouts, 1 retrait, 1 retour\n")
 
     def test_short_absences_reset_on_presence(self):
         self.run_monitor([self.offer])
@@ -305,9 +337,11 @@ class TestAvailability(unittest.TestCase):
         self.assert_missing(0)
 
     def test_dry_run_does_not_create_state_or_send_mail(self):
-        self.assertEqual(self.run_monitor([self.offer], dry_run=True), [])
+        output = self.state.with_name("github-output")
+        self.assertEqual(self.run_monitor([self.offer], dry_run=True, github_output=output), [])
         self.assertFalse(self.state.exists())
         self.assertFalse(self.state.with_suffix(".tmp").exists())
+        self.assertFalse(output.exists())
 
     def test_dry_run_does_not_migrate_or_update_state(self):
         self.state.write_text(json.dumps([self.reference]), encoding="utf-8")
