@@ -2672,6 +2672,10 @@
       "missing_checks": 3,
       "notified": false
     },
+    "54880@2026-12-30": {
+      "missing_checks": 0,
+      "notified": false
+    },
     "54881@2026-12-15": {
       "missing_checks": 3,
       "notified": false
@@ -4865,7 +4869,7 @@
       "notified": true
     },
     "58652@2026-12-30": {
-      "missing_checks": 0,
+      "missing_checks": 1,
       "notified": false
     },
     "58654@2026-12-30": {
