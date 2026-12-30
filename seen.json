@@ -677,7 +677,7 @@
       "notified": false
     },
     "41870@2026-06-17": {
-      "missing_checks": 1,
+      "missing_checks": 0,
       "notified": false
     },
     "41871@2026-06-17": {
@@ -3549,7 +3549,7 @@
       "notified": true
     },
     "56781@2026-12-09": {
-      "missing_checks": 0,
+      "missing_checks": 1,
       "notified": false
     },
     "56782@2026-12-09": {
