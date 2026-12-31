@@ -4133,7 +4133,7 @@
       "notified": false
     },
     "57405@2026-12-10": {
-      "missing_checks": 1,
+      "missing_checks": 2,
       "notified": false
     },
     "57406@2026-12-10": {
@@ -4301,7 +4301,7 @@
       "notified": true
     },
     "57506@2026-12-13": {
-      "missing_checks": 1,
+      "missing_checks": 2,
       "notified": false
     },
     "57533@2026-12-15": {
@@ -4329,7 +4329,7 @@
       "notified": false
     },
     "57596@2026-12-14": {
-      "missing_checks": 1,
+      "missing_checks": 2,
       "notified": false
     },
     "57600@2026-12-16": {
@@ -4357,7 +4357,7 @@
       "notified": true
     },
     "57700@2026-12-30": {
-      "missing_checks": 2,
+      "missing_checks": 3,
       "notified": false
     },
     "57701@2026-12-15": {
@@ -4689,7 +4689,7 @@
       "notified": false
     },
     "58169@2026-12-20": {
-      "missing_checks": 1,
+      "missing_checks": 2,
       "notified": true
     },
     "58171@2026-12-20": {
@@ -5317,7 +5317,7 @@
       "notified": false
     },
     "58952@2026-12-29": {
-      "missing_checks": 1,
+      "missing_checks": 2,
       "notified": false
     },
     "58953@2026-12-29": {
